@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ruleta de regalos</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; font-family: "Segoe UI", system-ui, sans-serif;
+    background: radial-gradient(circle at 50% 30%, #3b1d6e, #160a2e 70%);
+    color: #fff; display: flex; flex-direction: column; align-items: center;
+    overflow-x: hidden;
+  }
+  h1 {
+    margin: 24px 16px 8px; font-size: clamp(28px, 5vw, 52px); text-align: center;
+    letter-spacing: 1px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; cursor: default;
+    text-shadow: 0 4px 18px rgba(255, 200, 80, .45);
+  }
+  .wrap { display: flex; flex-wrap: wrap; gap: 32px; justify-content: center; align-items: center; padding: 16px; width: 100%; }
+  .rueda { position: relative; width: min(78vh, 90vw, 620px); aspect-ratio: 1; }
+  .rueda canvas { width: 100%; height: 100%; filter: drop-shadow(0 12px 30px rgba(0,0,0,.5)); }
+  .puntero {
+    position: absolute; top: -14px; left: 50%; transform: translateX(-50%); z-index: 2;
+    width: 0; height: 0; border-left: 22px solid transparent; border-right: 22px solid transparent;
+    border-top: 46px solid #ffd54a; filter: drop-shadow(0 3px 4px rgba(0,0,0,.6));
+  }
+  #girar {
+    position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 22%; aspect-ratio: 1; border-radius: 50%; border: 6px solid #ffd54a;
+    background: radial-gradient(circle at 35% 30%, #ff6b8a, #c2185b); color: #fff;
+    font-size: clamp(14px, 2.6vw, 24px); font-weight: 800; letter-spacing: 1px; cursor: pointer;
+    box-shadow: 0 6px 18px rgba(0,0,0,.5); transition: transform .15s;
+  }
+  #girar:hover:not(:disabled) { transform: translate(-50%, -50%) scale(1.06); }
+  #girar:disabled { cursor: default; opacity: .85; }
+  aside {
+    background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.15);
+    border-radius: 18px; padding: 18px 24px; min-width: 240px; max-width: 320px;
+  }
+  aside h2 { margin: 0 0 10px; font-size: 22px; }
+  aside ol { margin: 0; padding-left: 24px; font-size: 18px; line-height: 1.7; }
+  aside .vacio { opacity: .6; font-style: italic; }
+
+  /* Ventana del ganador */
+  #modal {
+    position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none;
+    align-items: center; justify-content: center; z-index: 10;
+  }
+  #modal.visible { display: flex; }
+  .tarjeta {
+    background: linear-gradient(160deg, #fff, #ffe9b3); color: #3b1d6e; border-radius: 24px;
+    padding: 36px 48px; text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,.5);
+    animation: pop .5s cubic-bezier(.2, 1.6, .4, 1);
+  }
+  .tarjeta p { margin: 0; font-size: 22px; }
+  .tarjeta h2 { margin: 10px 0 24px; font-size: clamp(36px, 7vw, 64px); }
+  .tarjeta button {
+    background: #c2185b; color: #fff; border: 0; border-radius: 12px;
+    padding: 12px 28px; font-size: 18px; cursor: pointer;
+  }
+  @keyframes pop { from { transform: scale(.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+
+  #confeti { position: fixed; inset: 0; pointer-events: none; z-index: 11; }
+
+  /* Panel secreto */
+  #panel {
+    position: fixed; inset: 0; background: rgba(10,5,25,.92); z-index: 20;
+    display: none; align-items: center; justify-content: center; padding: 16px;
+  }
+  #panel.visible { display: flex; }
+  .caja {
+    background: #fff; color: #222; border-radius: 16px; padding: 24px; width: min(720px, 100%);
+    max-height: 92vh; overflow: auto;
+  }
+  .caja h2 { margin: 0 0 4px; }
+  .caja .sub { margin: 0 0 16px; color: #666; font-size: 14px; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 600px) { .cols { grid-template-columns: 1fr; } }
+  .caja label { display: block; font-weight: 600; margin: 12px 0 6px; }
+  .caja textarea, .caja input[type=text] {
+    width: 100%; border: 1px solid #ccc; border-radius: 8px; padding: 8px; font: inherit;
+  }
+  .caja textarea { height: 220px; resize: vertical; }
+  .caja .check { font-weight: 400; display: flex; gap: 8px; align-items: center; }
+  .proximo { background: #f3ecff; border-radius: 8px; padding: 10px 12px; margin-top: 12px; }
+  .aviso { color: #c62828; font-size: 14px; margin-top: 8px; white-space: pre-line; }
+  .botones { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; justify-content: flex-end; }
+  .botones button { border: 0; border-radius: 8px; padding: 10px 18px; font: inherit; cursor: pointer; }
+  .primario { background: #5e35b1; color: #fff; }
+  .secundario { background: #eee; }
+  .peligro { background: #ffebee; color: #c62828; }
+</style>
+</head>
+<body>
+
+<h1 id="titulo">🎁 Ruleta de regalos</h1>
+
+<div class="wrap">
+  <div class="rueda">
+    <div class="puntero"></div>
+    <canvas id="lienzo" width="1000" height="1000"></canvas>
+    <button id="girar">GIRAR</button>
+  </div>
+  <aside>
+    <h2>🏆 Ganadores</h2>
+    <ol id="historial"></ol>
+  </aside>
+</div>
+
+<div id="modal">
+  <div class="tarjeta">
+    <p>🎉 ¡Felicidades! 🎉</p>
+    <h2 id="nombreGanador"></h2>
+    <button id="continuar">Continuar</button>
+  </div>
+</div>
+
+<canvas id="confeti"></canvas>
+
+<div id="panel">
+  <div class="caja">
+    <h2>⚙️ Panel del organizador</h2>
+    <p class="sub">Solo tú ves esto. Se cierra con Esc o con «Cerrar».</p>
+
+    <label for="cfgTitulo">Título de la ruleta</label>
+    <input type="text" id="cfgTitulo">
+
+    <div class="cols">
+      <div>
+        <label for="cfgNombres">Participantes (uno por línea)</label>
+        <textarea id="cfgNombres"></textarea>
+      </div>
+      <div>
+        <label for="cfgPlan">Ganadores planeados, en orden (uno por línea)</label>
+        <textarea id="cfgPlan" placeholder="El 1.º giro cae en el primero, el 2.º en el segundo..."></textarea>
+      </div>
+    </div>
+
+    <label class="check"><input type="checkbox" id="cfgQuitar"> Quitar de la ruleta a quien gane</label>
+    <label class="check"><input type="checkbox" id="cfgAzar"> Cuando se acabe la lista planeada, seguir al azar</label>
+
+    <div class="proximo" id="proximo"></div>
+    <div class="aviso" id="aviso"></div>
+
+    <div class="botones">
+      <button class="peligro" id="btnReiniciar">Reiniciar sorteo</button>
+      <button class="secundario" id="btnCerrar">Cerrar</button>
+      <button class="primario" id="btnGuardar">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const CLAVE = 'ruleta-regalos-v1';
+const COLORES = ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#00acc1', '#1e88e5', '#8e24aa', '#d81b60'];
+const TEXTO_OSCURO = new Set(['#fdd835']);
+
+const norm = s => s.trim().toLocaleLowerCase('es').normalize('NFD').replace(/[̀-ͯ]/g, '');
+const lineas = t => t.split('\n').map(s => s.trim()).filter(Boolean);
+
+function cargar() {
+  try { return JSON.parse(localStorage.getItem(CLAVE)); } catch { return null; }
+}
+const EJEMPLO = ['Ana', 'Luis', 'María', 'Carlos', 'Sofía', 'Pedro', 'Lucía', 'Jorge'];
+let st = cargar() || {
+  titulo: '🎁 Ruleta de regalos',
+  participantes: EJEMPLO.slice(),
+  rueda: EJEMPLO.slice(),
+  plan: [],
+  quitar: true,
+  azar: true,
+  historial: []
+};
+const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(st)); } catch {} };
+
+// ---------- Dibujo de la ruleta ----------
+const lienzo = document.getElementById('lienzo');
+const ctx = lienzo.getContext('2d');
+const C = 500, R = 480;
+let rot = 0, girando = false;
+
+function colorDe(i, n) {
+  let k = i % COLORES.length;
+  if (n > 1 && i === n - 1 && k === 0) k = 2; // evita dos colores iguales juntos
+  return COLORES[k];
+}
+
+function dibujar() {
+  const n = st.rueda.length;
+  ctx.clearRect(0, 0, 1000, 1000);
+  if (!n) {
+    ctx.fillStyle = 'rgba(255,255,255,.1)';
+    ctx.beginPath(); ctx.arc(C, C, R, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = '600 40px Segoe UI'; ctx.textAlign = 'center';
+    ctx.fillText('Sin participantes', C, C - 150);
+    return;
+  }
+  const seg = Math.PI * 2 / n;
+  for (let i = 0; i < n; i++) {
+    const a0 = rot + i * seg;
+    const color = colorDe(i, n);
+    ctx.beginPath(); ctx.moveTo(C, C); ctx.arc(C, C, R, a0, a0 + seg); ctx.closePath();
+    ctx.fillStyle = color; ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,.85)'; ctx.lineWidth = 4; ctx.stroke();
+
+    ctx.save();
+    ctx.translate(C, C); ctx.rotate(a0 + seg / 2);
+    const tam = Math.max(18, Math.min(52, seg * R * 0.42));
+    ctx.font = `700 ${tam}px Segoe UI, sans-serif`;
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = TEXTO_OSCURO.has(color) ? '#3b1d6e' : '#fff';
+    let nombre = st.rueda[i];
+    const max = R * 0.62;
+    if (ctx.measureText(nombre).width > max) {
+      while (nombre.length > 1 && ctx.measureText(nombre + '…').width > max) nombre = nombre.slice(0, -1);
+      nombre += '…';
+    }
+    ctx.fillText(nombre, R - 28, 0);
+    ctx.restore();
+  }
+  ctx.beginPath(); ctx.arc(C, C, R, 0, Math.PI * 2);
+  ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 14; ctx.stroke();
+  // Puntitos decorativos del borde
+  for (let k = 0; k < 24; k++) {
+    const a = k * Math.PI / 12;
+    ctx.beginPath(); ctx.arc(C + Math.cos(a) * R, C + Math.sin(a) * R, 6, 0, Math.PI * 2);
+    ctx.fillStyle = '#fff'; ctx.fill();
+  }
+}
+
+// Índice del sector que queda bajo el puntero (arriba)
+function indiceBajoPuntero(r) {
+  const n = st.rueda.length, seg = Math.PI * 2 / n;
+  const a = ((1.5 * Math.PI - r) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
+  return Math.floor(a / seg) % n;
+}
+
+// ---------- Sonido de "tic" ----------
+let audio;
+function tic() {
+  try {
+    audio = audio || new (window.AudioContext || window.webkitAudioContext)();
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = 900; o.type = 'triangle';
+    g.gain.setValueAtTime(0.15, audio.currentTime);
+    g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.05);
+    o.connect(g).connect(audio.destination); o.start(); o.stop(audio.currentTime + 0.05);
+  } catch {}
+}
+
+// ---------- Elección del ganador ----------
+function elegirIndice() {
+  // Busca el siguiente planeado que siga en la ruleta
+  for (const p of st.plan) {
+    const i = st.rueda.findIndex(n => norm(n) === norm(p));
+    if (i >= 0) return i;
+  }
+  if (!st.azar) return -1;
+  return Math.floor(Math.random() * st.rueda.length);
+}
+
+const btnGirar = document.getElementById('girar');
+btnGirar.addEventListener('click', girar);
+
+function girar() {
+  if (girando || !st.rueda.length) return;
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
+  const idx = elegirIndice();
+  if (idx < 0) { btnGirar.textContent = 'FIN'; return; }
+
+  const n = st.rueda.length, seg = Math.PI * 2 / n, vuelta = Math.PI * 2;
+  const f = 0.15 + Math.random() * 0.7;                  // cae en un punto "natural" del sector
+  const objetivo = 1.5 * Math.PI - (idx + f) * seg;
+  const delta = ((objetivo - rot) % vuelta + vuelta) % vuelta;
+  const inicio = rot;
+  const fin = rot + vuelta * (5 + Math.floor(Math.random() * 3)) + delta;
+  const dur = 6000 + Math.random() * 1500;
+  const t0 = performance.now();
+  let ultimo = indiceBajoPuntero(rot);
+
+  girando = true; btnGirar.disabled = true;
+  (function paso(ahora) {
+    const t = Math.min(1, (ahora - t0) / dur);
+    const e = 1 - Math.pow(1 - t, 4);
+    rot = inicio + (fin - inicio) * e;
+    dibujar();
+    const actual = indiceBajoPuntero(rot);
+    if (actual !== ultimo) { tic(); ultimo = actual; }
+    if (t < 1) requestAnimationFrame(paso);
+    else terminar();
+  })(t0);
+}
+
+let ganadorPendiente = null;
+function terminar() {
+  rot = rot % (Math.PI * 2);
+  const ganador = st.rueda[indiceBajoPuntero(rot)];
+  // Saca de la lista planeada a este ganador (y a los planeados que ya no estaban)
+  const pos = st.plan.findIndex(p => norm(p) === norm(ganador));
+  if (pos >= 0) st.plan.splice(0, pos + 1);
+  st.historial.push(ganador);
+  guardar();
+  ganadorPendiente = ganador;
+  pintarHistorial();
+  document.getElementById('nombreGanador').textContent = ganador;
+  document.getElementById('modal').classList.add('visible');
+  confeti();
+}
+
+document.getElementById('continuar').addEventListener('click', () => {
+  document.getElementById('modal').classList.remove('visible');
+  if (st.quitar && ganadorPendiente) {
+    const i = st.rueda.indexOf(ganadorPendiente);
+    if (i >= 0) st.rueda.splice(i, 1);
+    guardar(); dibujar();
+  }
+  ganadorPendiente = null;
+  girando = false; btnGirar.disabled = !st.rueda.length;
+});
+
+function pintarHistorial() {
+  const ol = document.getElementById('historial');
+  ol.innerHTML = '';
+  if (!st.historial.length) {
+    ol.innerHTML = '<li class="vacio" style="list-style:none;margin-left:-24px">Todavía nadie... ¡a girar!</li>';
+    return;
+  }
+  st.historial.forEach(n => { const li = document.createElement('li'); li.textContent = n; ol.appendChild(li); });
+}
+
+// ---------- Confeti ----------
+const cConf = document.getElementById('confeti'), xConf = cConf.getContext('2d');
+function confeti() {
+  cConf.width = innerWidth; cConf.height = innerHeight;
+  const piezas = Array.from({ length: 220 }, () => ({
+    x: innerWidth / 2 + (Math.random() - .5) * 200, y: innerHeight / 2,
+    vx: (Math.random() - .5) * 18, vy: -Math.random() * 20 - 6,
+    t: 6 + Math.random() * 8, r: Math.random() * Math.PI, vr: (Math.random() - .5) * .4,
+    c: COLORES[Math.floor(Math.random() * COLORES.length)]
+  }));
+  const t0 = performance.now();
+  (function anim(ahora) {
+    xConf.clearRect(0, 0, cConf.width, cConf.height);
+    piezas.forEach(p => {
+      p.vy += .45; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+      xConf.save(); xConf.translate(p.x, p.y); xConf.rotate(p.r);
+      xConf.fillStyle = p.c; xConf.fillRect(-p.t / 2, -p.t / 4, p.t, p.t / 2); xConf.restore();
+    });
+    if (ahora - t0 < 4500) requestAnimationFrame(anim);
+    else xConf.clearRect(0, 0, cConf.width, cConf.height);
+  })(t0);
+}
+
+// ---------- Panel secreto ----------
+const panel = document.getElementById('panel');
+const $ = id => document.getElementById(id);
+
+function abrirPanel() {
+  if (girando) return;
+  $('cfgTitulo').value = st.titulo;
+  $('cfgNombres').value = st.participantes.join('\n');
+  $('cfgPlan').value = st.plan.join('\n');
+  $('cfgQuitar').checked = st.quitar;
+  $('cfgAzar').checked = st.azar;
+  revisar();
+  panel.classList.add('visible');
+}
+const cerrarPanel = () => panel.classList.remove('visible');
+
+function revisar() {
+  const nombres = lineas($('cfgNombres').value).map(norm);
+  const plan = lineas($('cfgPlan').value);
+  const faltan = plan.filter(p => !nombres.includes(norm(p)));
+  const yaGanaron = $('cfgQuitar').checked ? plan.filter(p => st.historial.some(h => norm(h) === norm(p))) : [];
+  const avisos = [];
+  if (faltan.length) avisos.push('⚠️ No están en participantes: ' + faltan.join(', '));
+  if (yaGanaron.length) avisos.push('⚠️ Ya ganaron y no están en la ruleta: ' + yaGanaron.join(', '));
+  $('aviso').textContent = avisos.join('\n');
+  const valido = plan.filter(p => !faltan.includes(p) && !yaGanaron.includes(p));
+  $('proximo').innerHTML = valido.length
+    ? `🎯 Próximo giro: <b>${valido[0].replace(/</g, '&lt;')}</b> · quedan ${valido.length} planeados`
+    : ($('cfgAzar').checked ? '🎲 Sin planeados: los giros serán al azar' : '⛔ Sin planeados y el azar está apagado');
+}
+['cfgNombres', 'cfgPlan', 'cfgQuitar', 'cfgAzar'].forEach(id => $(id).addEventListener('input', revisar));
+
+$('btnGuardar').addEventListener('click', () => {
+  st.titulo = $('cfgTitulo').value.trim() || '🎁 Ruleta de regalos';
+  st.participantes = lineas($('cfgNombres').value);
+  st.plan = lineas($('cfgPlan').value);
+  st.quitar = $('cfgQuitar').checked;
+  st.azar = $('cfgAzar').checked;
+  const ganados = st.historial.map(norm);
+  st.rueda = st.participantes.filter(n => !(st.quitar && ganados.includes(norm(n))));
+  guardar(); aplicar(); cerrarPanel();
+});
+$('btnCerrar').addEventListener('click', cerrarPanel);
+$('btnReiniciar').addEventListener('click', () => {
+  const b = $('btnReiniciar');
+  if (!b.dataset.seguro) { b.dataset.seguro = '1'; b.textContent = '¿Seguro? Pulsa otra vez'; setTimeout(() => { delete b.dataset.seguro; b.textContent = 'Reiniciar sorteo'; }, 3000); return; }
+  delete b.dataset.seguro; b.textContent = 'Reiniciar sorteo';
+  st.historial = [];
+  st.participantes = lineas($('cfgNombres').value);
+  st.plan = lineas($('cfgPlan').value);
+  st.rueda = st.participantes.slice();
+  guardar(); aplicar(); cerrarPanel();
+});
+
+// Formas secretas de abrir el panel:
+//  - doble clic en el título
+//  - mantener presionado el título 1,5 s (celular)
+//  - Ctrl + Shift + Y
+const titulo = $('titulo');
+titulo.addEventListener('dblclick', abrirPanel);
+let presion;
+titulo.addEventListener('pointerdown', () => { presion = setTimeout(abrirPanel, 1500); });
+['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => titulo.addEventListener(ev, () => clearTimeout(presion)));
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'y') { e.preventDefault(); abrirPanel(); }
+  if (e.key === 'Escape') cerrarPanel();
+});
+
+function aplicar() {
+  titulo.textContent = st.titulo;
+  document.title = st.titulo.replace(/[^\p{L}\p{N} ]/gu, '').trim() || 'Ruleta';
+  btnGirar.disabled = !st.rueda.length;
+  btnGirar.textContent = 'GIRAR';
+  pintarHistorial(); dibujar();
+}
+aplicar();
+</script>
+</body>
+</html>
