@@ -209,7 +209,9 @@ function cargar() {
   try { return JSON.parse(localStorage.getItem(CLAVE)); } catch { return null; }
 }
 const EJEMPLO = ['Ana', 'Luis', 'María', 'Carlos', 'Sofía', 'Pedro', 'Lucía', 'Jorge'];
-let st = cargar() || (MODO_LINK ? {
+// El link siempre empieza desde cero: borra lo que hubiera quedado de visitas anteriores
+try { Object.keys(localStorage).filter(k => k.startsWith('ruleta-link-')).forEach(k => localStorage.removeItem(k)); } catch {}
+let st = (MODO_LINK ? null : cargar()) || (MODO_LINK ? {
   titulo: cfgLink.t || '🎁 Ruleta de regalos',
   participantes: cfgLink.p.slice(),
   rueda: cfgLink.p.slice(),
@@ -228,7 +230,7 @@ let st = cargar() || (MODO_LINK ? {
   limite: 0,
   historial: []
 };
-const guardar = () => { try { localStorage.setItem(CLAVE, JSON.stringify(st)); } catch {} };
+const guardar = () => { if (MODO_LINK) return; try { localStorage.setItem(CLAVE, JSON.stringify(st)); } catch {} };
 
 // ---------- Dibujo de la ruleta ----------
 const lienzo = document.getElementById('lienzo');
