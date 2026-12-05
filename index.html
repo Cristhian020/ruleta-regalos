@@ -83,6 +83,8 @@
   }
   .caja textarea { height: 220px; resize: vertical; }
   .caja .check { font-weight: 400; display: flex; gap: 8px; align-items: center; }
+  .link { display: flex; gap: 8px; flex-wrap: wrap; }
+  .link input { flex: 1 1 220px; }
   .proximo { background: #f3ecff; border-radius: 8px; padding: 10px 12px; margin-top: 12px; }
   .aviso { color: #c62828; font-size: 14px; margin-top: 8px; white-space: pre-line; }
   .botones { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; justify-content: flex-end; }
@@ -143,6 +145,14 @@
     <div class="proximo" id="proximo"></div>
     <div class="aviso" id="aviso"></div>
 
+    <label for="cfgLink">Link para enviar con este plan</label>
+    <p class="sub" style="margin:0 0 6px">Usa lo que está escrito arriba, aunque no lo hayas guardado. Quien lo abra ve la ruleta con tus nombres y los giros caen en tu orden. No puede abrir este panel.</p>
+    <div class="link">
+      <input type="text" id="cfgLink" readonly placeholder="Pulsa «Crear link»">
+      <button class="primario" id="btnLink">Crear link</button>
+      <button class="secundario" id="btnCopiar">Copiar</button>
+    </div>
+
     <div class="botones">
       <button class="peligro" id="btnReiniciar">Reiniciar sorteo</button>
       <button class="secundario" id="btnCerrar">Cerrar</button>
@@ -152,7 +162,28 @@
 </div>
 
 <script>
-const CLAVE = 'ruleta-regalos-v1';
+// ---------- Link con plan (codificado para que no se lea a simple vista) ----------
+const SAL = new TextEncoder().encode('regalos-mt-2026');
+function codificar(o) {
+  const b = new TextEncoder().encode(JSON.stringify(o));
+  let s = '';
+  b.forEach((v, i) => { s += String.fromCharCode(v ^ SAL[i % SAL.length]); });
+  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+function decodificar(t) {
+  try {
+    const s = atob(t.replace(/-/g, '+').replace(/_/g, '/'));
+    const b = Uint8Array.from(s, (c, i) => c.charCodeAt(0) ^ SAL[i % SAL.length]);
+    return JSON.parse(new TextDecoder().decode(b));
+  } catch { return null; }
+}
+const codigo = location.hash.slice(1);
+const cfgLink = codigo ? decodificar(codigo) : null;
+const MODO_LINK = !!(cfgLink && Array.isArray(cfgLink.p) && Array.isArray(cfgLink.g));
+let huella = 5381;
+for (const ch of codigo) huella = (huella * 33 + ch.charCodeAt(0)) >>> 0;
+const CLAVE = MODO_LINK ? 'ruleta-link-' + huella.toString(36) : 'ruleta-regalos-v1';
+addEventListener('hashchange', () => location.reload());
 const COLORES = ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#00acc1', '#1e88e5', '#8e24aa', '#d81b60'];
 const TEXTO_OSCURO = new Set(['#fdd835']);
 
@@ -163,7 +194,15 @@ function cargar() {
   try { return JSON.parse(localStorage.getItem(CLAVE)); } catch { return null; }
 }
 const EJEMPLO = ['Ana', 'Luis', 'María', 'Carlos', 'Sofía', 'Pedro', 'Lucía', 'Jorge'];
-let st = cargar() || {
+let st = cargar() || (MODO_LINK ? {
+  titulo: cfgLink.t || '🎁 Ruleta de regalos',
+  participantes: cfgLink.p.slice(),
+  rueda: cfgLink.p.slice(),
+  plan: cfgLink.g.slice(),
+  quitar: cfgLink.q !== false,
+  azar: cfgLink.a !== false,
+  historial: []
+} : null) || {
   titulo: '🎁 Ruleta de regalos',
   participantes: EJEMPLO.slice(),
   rueda: EJEMPLO.slice(),
@@ -357,7 +396,7 @@ const panel = document.getElementById('panel');
 const $ = id => document.getElementById(id);
 
 function abrirPanel() {
-  if (girando) return;
+  if (girando || MODO_LINK) return;
   $('cfgTitulo').value = st.titulo;
   $('cfgNombres').value = st.participantes.join('\n');
   $('cfgPlan').value = st.plan.join('\n');
@@ -395,6 +434,24 @@ $('btnGuardar').addEventListener('click', () => {
   guardar(); aplicar(); cerrarPanel();
 });
 $('btnCerrar').addEventListener('click', cerrarPanel);
+$('btnLink').addEventListener('click', () => {
+  const cod = codificar({
+    t: $('cfgTitulo').value.trim() || '🎁 Ruleta de regalos',
+    p: lineas($('cfgNombres').value),
+    g: lineas($('cfgPlan').value),
+    q: $('cfgQuitar').checked,
+    a: $('cfgAzar').checked
+  });
+  $('cfgLink').value = location.origin + location.pathname + '#' + cod;
+});
+$('btnCopiar').addEventListener('click', async () => {
+  const inp = $('cfgLink');
+  if (!inp.value) $('btnLink').click();
+  try { await navigator.clipboard.writeText(inp.value); }
+  catch { inp.select(); document.execCommand('copy'); }
+  const b = $('btnCopiar'); b.textContent = '¡Copiado!';
+  setTimeout(() => { b.textContent = 'Copiar'; }, 1800);
+});
 $('btnReiniciar').addEventListener('click', () => {
   const b = $('btnReiniciar');
   if (!b.dataset.seguro) { b.dataset.seguro = '1'; b.textContent = '¿Seguro? Pulsa otra vez'; setTimeout(() => { delete b.dataset.seguro; b.textContent = 'Reiniciar sorteo'; }, 3000); return; }
